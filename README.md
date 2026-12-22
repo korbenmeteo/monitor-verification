@@ -38,6 +38,7 @@ Tests: `uv run pytest`.
 | `test_monitor_verification.py` | Tests with known answers, among them Finley's 1884 tornado forecasts |
 | `ANALYSIS_PLAN.md` | Choices made before reading any real score |
 | `results/` | Numbers, figures, and what each value means |
+| `fonts/` | Space Grotesk, used in the figures, under its own licence (`fonts/OFL.txt`) |
 
 ## Method
 

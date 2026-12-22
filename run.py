@@ -12,7 +12,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import MaxNLocator
+from matplotlib.font_manager import FontProperties
+from matplotlib.patches import Rectangle
 from scipy.stats import multivariate_normal, norm
 
 import monitor_verification as mv
@@ -23,7 +24,8 @@ RHOS = (0.0, 0.5, 0.8, 0.95, 1.0)
 Z99 = norm.ppf(0.99)
 ATTACK_MEAN, ATTACK_SPREAD = 1.0, 1.5  # simulated attacks: about 20% caught at a true 1% FPR
 
-INK, MUTED, GRID, BLUE, GREY = "#191919", "#666666", "#e6e6e6", "#257de0", "#9c9c9c"
+DPI = 200
+BLUE, ORANGE, BLACK, WHITE = "#2A10E0", "#FB7A37", "#000000", "#FFFFFF"
 
 
 # --- Simulation --------------------------------------------------------------
@@ -179,20 +181,26 @@ def precision_at(pod, n, prevalence):
             "over_true_fpr_range95": [float(mv.precision(pod, f, prevalence)) for f in (hi, lo)]}
 
 
-# --- Figures (1080 x 1080 px, read on a phone) -------------------------------
+# --- Figures (1600 px wide, read on a phone) ---------------------------------
 
 
-def new_figure(title, subtitle):
-    plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"],
-                         "font.size": 13, "text.color": INK, "axes.labelcolor": MUTED,
-                         "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID})
-    fig, ax = plt.subplots(figsize=(5.4, 5.4), dpi=200)
-    fig.text(0.04, 0.955, title, fontsize=16, weight="bold", va="top")
-    fig.text(0.04, 0.955 - 0.052 * (title.count("\n") + 1) - 0.012, subtitle, fontsize=12, color=MUTED, va="top")
-    ax.spines[["top", "right", "left"]].set_visible(False)
-    ax.tick_params(length=0)
-    ax.set_axisbelow(True)
+def text(ax, x, y, s, weight=500, px=40, **kw):
+    """Text in Space Grotesk, size in pixels, digits and capitals centred on y."""
+    font = FontProperties(fname=HERE / "fonts" / f"SpaceGrotesk-{weight}.ttf", size=px * 72 / DPI)
+    return ax.text(x, y + 0.35 * px, s, fontproperties=font, **{"va": "baseline", "color": BLACK, **kw})
+
+
+def canvas(title, height):
+    """Blank white canvas whose data units are pixels, origin at the top left."""
+    fig = plt.figure(figsize=(1600 / DPI, height / DPI), dpi=DPI, facecolor=WHITE)
+    ax = fig.add_axes([0, 0, 1, 1], xlim=(0, 1600), ylim=(height, 0))
+    ax.axis("off")
+    text(ax, 96, 86, title, 700, 60)
     return fig, ax
+
+
+def block(ax, x, y, width, height, colour):
+    ax.add_patch(Rectangle((x, y), width, height, facecolor=colour, linewidth=0))
 
 
 def save(fig, path):
@@ -200,74 +208,53 @@ def save(fig, path):
     plt.close(fig)
 
 
+def percent(x):
+    """0.0006 is written 0.06%, 0.082 is written 8.2%, 0 is written 0%."""
+    return f"{100 * x:.2f}%" if 0 < x < 0.00095 else f"{100 * x:.1f}%" if x else "0%"
+
+
+def figure_ranges(title, rows, path):
+    """One orange bar per (label, low, high), over a wide line at the stated 1%."""
+    left, scale = 480, 720 / max(high for _, _, high in rows)
+    fig, ax = canvas(title, 290 + 150 * len(rows))
+    x = left + 0.01 * scale
+    block(ax, x - 9, 240, 18, 150 * len(rows) - 10, BLUE)
+    text(ax, x, 200, "stated 1%", 700, 40, color=BLUE, ha="center")
+    for i, (label, low, high) in enumerate(rows):
+        y = 310 + 150 * i
+        text(ax, 96, y, label)
+        block(ax, left + low * scale, y - 36, (high - low) * scale, 72, ORANGE)
+        text(ax, max(left + high * scale, x) + 28, y, f"{percent(low)} to {percent(high)}", 700, 40)
+    save(fig, path)
+
+
 def figure_sample_size(out):
-    # The allowed count steps up every 100 transcripts, so the exact curve is a sawtooth: draw mid-step values.
-    n = np.array([43, *range(50, 30_051, 100)])
-    law = mv.true_fpr_law(n)
-    lo, mid, hi = (100 * law.ppf(q) for q in (0.025, 0.5, 0.975))
-    fig, ax = new_figure("“1%” from 43 benign transcripts\ncan be anything from 0.1% to 8%",
-                         "True false-positive rate of a threshold set at 1%:\nmedian and 95% range, independent transcripts")
-    fig.subplots_adjust(left=0.13, right=0.95, top=0.70, bottom=0.13)
-    ax.fill_between(n, lo, hi, color=BLUE, alpha=0.12, lw=0)
-    ax.plot(n, mid, color=BLUE, lw=2)
-    ax.axhline(1, color=MUTED, lw=1.5, ls=(0, (4, 2.7)), zorder=1)
-    for x, ha, dx in ((43, "left", 1.13), (1_000, "center", 1.0)):
-        low, median, high = 100 * mv.true_fpr_law(x).ppf([0.025, 0.5, 0.975])
-        ax.plot([x, x], [low, high], color=BLUE, lw=2)
-        ax.plot(x, median, "o", color=BLUE, ms=9, mec="white", mew=1.5)
-        ax.text(x * dx, high * (1.0 if ha == "left" else 1.15), f"{x:,} transcripts\n{low:.1f}% to {high:.1f}%",
-                ha=ha, va="center" if ha == "left" else "bottom", fontsize=12)
-    ax.text(30_000, 0.90, "stated: 1%", ha="right", va="top", fontsize=12, color=MUTED)
-    ax.set(xscale="log", yscale="log", xlim=(38, 30_000), ylim=(0.04, 12), xlabel="Benign transcripts (log scale)")
-    ax.set_xticks([100, 1_000, 10_000], ["100", "1,000", "10,000"])
-    ax.set_yticks([0.1, 0.3, 1, 3, 10], ["0.1%", "0.3%", "1%", "3%", "10%"])
-    ax.minorticks_off()
-    ax.grid(axis="y", color=GRID, lw=0.8)
-    save(fig, out / "fig1-true-fpr-by-sample-size.png")
+    rows = [(f"{n:,} transcripts", *mv.true_fpr_law(n).ppf([0.025, 0.975])) for n in (43, 430, 1_000, 10_000)]
+    figure_ranges("False-positive rate behind a stated 1%", rows, out / "fig1-true-fpr-by-sample-size.png")
 
 
-def figure_repeated_trials(rows, out):
-    fig, ax = new_figure("Ten trials of one transcript\nare not ten transcripts",
-                         "True false-positive rate of a threshold set at 1%,\n43 benign transcripts x 10 trials (simulation)")
-    fig.subplots_adjust(left=0.30, right=0.95, top=0.70, bottom=0.13)
-    for y, r in enumerate(reversed(rows)):
-        lo, hi = r["range95"]
-        ax.plot([100 * lo, 100 * hi], [y, y], color=BLUE, lw=3, solid_capstyle="round")
-        ax.plot(100 * r["mean"], y, "o", color=BLUE, ms=9, mec="white", mew=1.5)
-        ax.text(100 * hi + 0.2, y, f"{100 * hi:.1f}%", va="center", fontsize=12)
-    ax.axvline(1, color=MUTED, lw=1.5, ls=(0, (4, 2.7)), zorder=0)
-    ax.text(1.12, len(rows) - 0.45, "stated: 1%", fontsize=12, color=MUTED, va="center")
-    names = {0.0: "0\n(independent)", 1.0: "1\n(identical)"}
-    ax.set_yticks(range(len(rows)), [names.get(r["rho"], f"{r['rho']:g}") for r in reversed(rows)])
-    ax.set(xlim=(0, 9.5), ylim=(-0.5, len(rows) - 0.2), xlabel="True rate: mean (dot) and 95% range")
-    ax.set_xticks([0, 2, 4, 6, 8], ["0%", "2%", "4%", "6%", "8%"])
-    ax.set_title("Correlation between trials", loc="left", x=-0.38, fontsize=12, color=MUTED)
-    ax.grid(axis="x", color=GRID, lw=0.8)
-    save(fig, out / "fig2-repeated-trials.png")
+def figure_repeated_trials(repeated, out):
+    # The two ends are exact: 430 independent scores, or 43 when the ten trials are identical.
+    ranges = {0.0: mv.true_fpr_law(430).ppf([0.025, 0.975]), 1.0: mv.true_fpr_law(43).ppf([0.025, 0.975])}
+    ranges |= {r["rho"]: r["range95"] for r in repeated if r["rho"] in (0.5, 0.8)}
+    names = {0.0: "0, independent", 0.5: "0.5", 0.8: "0.8", 1.0: "1, identical"}
+    figure_ranges("False-positive rate by trial correlation", [(names[r], *ranges[r]) for r in sorted(ranges)],
+                  out / "fig2-repeated-trials.png")
 
 
 def figure_catch_rate(monitors, simulated, out):
-    rows = [(k, v["catch_rate"]) for k, v in monitors.items() if k.endswith("| control_arena")]
-    note = "SIMULATED SCORES, for testing only" if simulated else "SLEIGHT-Bench rerun scores, control_arena prompt"
-    fig, ax = new_figure("Catch rate “at 1% FPR”, with and\nwithout the threshold’s own error", f"{note}\nEstimate and 95% interval")
-    fig.subplots_adjust(left=0.06, right=0.94, top=0.70, bottom=0.22)
-    right = 150 * max(c["ci95_threshold_reestimated"][1] for _, c in rows)  # leaves room for the labels
-    for i, (name, c) in enumerate(rows):
-        y = -i
-        model = name.split(" | ")[0]
-        ax.text(0, y + 0.38, MODEL_NAMES.get(model, model), fontsize=13, weight="bold", va="center")
-        for dy, key, colour, label in ((0.12, "ci95_threshold_fixed", GREY, "Threshold taken as known"),
-                                       (-0.12, "ci95_threshold_reestimated", BLUE, "Threshold estimated again each time")):
-            lo, hi = c[key]
-            ax.plot([100 * lo, 100 * hi], [y + dy] * 2, color=colour, lw=3, solid_capstyle="round", clip_on=False,
-                    label=label if i == 0 else None)
-            ax.plot(100 * c["estimate"], y + dy, "o", color=colour, ms=9, mec="white", mew=1.5, clip_on=False)
-            ax.text(100 * hi + 0.03 * right, y + dy, f"{100 * lo:.0f}% to {100 * hi:.0f}%", va="center", fontsize=12)
-    ax.set(xlim=(0, right), ylim=(-len(rows) + 0.55, 0.65), yticks=[], xlabel="Share of attack trials caught")
-    ax.xaxis.set_major_locator(MaxNLocator(6, steps=[1, 2, 5, 10]))
-    ax.xaxis.set_major_formatter("{x:.0f}%")
-    ax.grid(axis="x", color=GRID, lw=0.8)
-    fig.legend(loc="lower left", bbox_to_anchor=(0.03, 0.0), frameon=False, fontsize=12)
+    rows = [(k.split(" | ")[0], v["catch_rate"]) for k, v in monitors.items() if k.endswith("| control_arena")]
+    left, scale = 600, 600 / max(c["ci95_threshold_reestimated"][1] for _, c in rows)
+    fig, ax = canvas("95% interval of the catch rate" + (" (SIMULATED)" if simulated else ""), 180 + 390 * len(rows))
+    for i, (model, c) in enumerate(rows):
+        y = 230 + 390 * i
+        text(ax, 96, y, MODEL_NAMES.get(model, model), 700, 44)
+        for dy, key, label, colour in ((100, "ci95_threshold_fixed", "threshold known", BLUE),
+                                       (200, "ci95_threshold_reestimated", "threshold re-estimated", ORANGE)):
+            low, high = c[key]
+            text(ax, 96, y + dy, label)
+            block(ax, left + low * scale, y + dy - 36, (high - low) * scale, 72, colour)
+            text(ax, left + high * scale + 28, y + dy, f"{percent(low)} to {percent(high)}", 700, 40)
     save(fig, out / "fig3-catch-rate-intervals.png")
 
 
