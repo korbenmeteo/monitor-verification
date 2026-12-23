@@ -5,7 +5,7 @@ import pytest
 from scipy.stats import binom, norm
 
 import monitor_verification as mv
-import run
+import simulation
 
 
 def test_finley_1884():
@@ -17,6 +17,11 @@ def test_finley_1884():
     assert s["fpr"] == pytest.approx(72 / 2_752)
     # Precision by Bayes' rule at Finley's own base rate must give back 1 - false alarm ratio.
     assert mv.precision(s["pod"], s["fpr"], 51 / 2_803) == pytest.approx(0.28)
+
+
+def test_share_of_real_alarms_quoted_in_the_readme():
+    low, high = mv.true_fpr_law(43).ppf([0.025, 0.975])
+    assert [round(100 * mv.precision(0.32, fpr, 0.01)) for fpr in (low, 0.01, high)] == [85, 24, 4]
 
 
 def test_sedi():
@@ -73,14 +78,14 @@ def test_rounded_scores_can_only_lower_the_true_fpr():
 
 def test_repeated_trials_limits():
     rng = np.random.default_rng(4)
-    independent = run.simulated_fpr(rng, 43, 10, 0.0)
-    identical = run.simulated_fpr(rng, 43, 10, 1.0)
+    independent = simulation.simulated_fpr(rng, 43, 10, 0.0)
+    identical = simulation.simulated_fpr(rng, 43, 10, 1.0)
     assert independent.mean() == pytest.approx(5 / 431, rel=0.03)
     assert identical.mean() == pytest.approx(1 / 44, rel=0.03)
 
 
 def test_transcripts_needed_matches_published_minimum():
-    needed = run.transcripts_needed()
+    needed = simulation.transcripts_needed()
     assert needed["n_to_certify_fpr_at_most_1pct_with_95pct_confidence"] == 299
     n = needed["relative_margin_to_n_independent"]["0.5"]
     lo, hi = mv.true_fpr_law(n).ppf([0.025, 0.975])
@@ -106,7 +111,7 @@ def test_leave_one_out_needs_ties_to_fall_below_the_rule():
     # 39 transcripts x 3 distinct scores: the two highest trials are always flagged, so at least 2 of 117.
     rng = np.random.default_rng(7)
     for _ in range(100):
-        z = run.gaussian_scores(rng, 39, 3, 0.5)
+        z = simulation.gaussian_scores(rng, 39, 3, 0.5)
         assert mv.leave_one_out_fpr(dict(enumerate(z))) >= 2 / 117 - 1e-12
     # Many transcripts tied at the top: none is flagged.
     assert mv.leave_one_out_fpr({i: np.array([0.0, 5.0 * (i < 10)]) for i in range(39)}) == 0
@@ -127,7 +132,7 @@ def test_bootstrap_keeps_transcripts_whole():
 
 def test_intraclass_correlation():
     assert mv.intraclass_correlation({0: [1, 1], 1: [2, 2], 2: [5, 5]}) == pytest.approx(1)
-    z = run.gaussian_scores(np.random.default_rng(6), 5_000, 3, 0.8)
+    z = simulation.gaussian_scores(np.random.default_rng(6), 5_000, 3, 0.8)
     assert mv.intraclass_correlation(dict(enumerate(z))) == pytest.approx(0.8, abs=0.02)
 
 
